@@ -206,6 +206,9 @@ function offsetPoint(from, meters, heading) {
 // How close Google's imagery must be to the found panorama to count as the same spot
 const SAME_SPOT_METERS = 15;
 
+// Two taps on the Street View within this time (ms) = a double tap (phone: go to the next location)
+const DOUBLE_TAP_MS = 300;
+
 // Capture dates listed at this spot, newest first, one per month: { dates: [{ pano, month }], known }.
 // `known` = panoramas Google just returned (pano id -> their data), so they surely exist; the other listed
 // ones aren't checked yet (some no longer exist). A user photo's history can miss Google's own (often newer)
@@ -1301,7 +1304,7 @@ const Wanderer = () => {
         };
         window.addEventListener('popstate', onPopState);
         return () => window.removeEventListener('popstate', onPopState);
-    }, [ready, messageApi]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [ready, messageApi]);
 
     // Desktop: drag the panel's right edge to resize it. Pointer capture keeps the drag going over the iframes
     function handleResizeStart(e) {
@@ -1473,10 +1476,22 @@ const Wanderer = () => {
     // Clicking / dragging the Street View or the map moves keyboard focus into Google's iframe, and key presses
     // (Space) then go there instead of this page. Take focus back right away; the mouse keeps working in the
     // iframe. Trade-off: the viewer's own keyboard controls (arrow keys, + / -) no longer get the keys
+    // Phone: that also gives a double tap on the Street View. Taps inside Google's iframe never reach this page,
+    // but each one moves focus into it (and the page takes it back), so two of them close together = a double
+    // tap: go to the next location, like Space
     useEffect(() => {
         document.body.tabIndex = -1; // so the page itself can hold focus
+        let lastViewerTouch = 0;
         const onBlur = () => setTimeout(() => {
-            if (document.activeElement?.tagName === 'IFRAME') document.body.focus({ preventScroll: true });
+            const iframe = document.activeElement;
+            if (iframe?.tagName !== 'IFRAME') return;
+            document.body.focus({ preventScroll: true });
+            if (!iframe.classList.contains('viewer') || !isPhoneRef.current) return;
+            const now = performance.now();
+            if (now - lastViewerTouch < DOUBLE_TAP_MS) {
+                lastViewerTouch = 0; // a third tap starts over
+                goRef.current?.();
+            } else lastViewerTouch = now;
         }, 0);
         window.addEventListener('blur', onBlur);
         return () => window.removeEventListener('blur', onBlur);
@@ -1566,6 +1581,22 @@ const Wanderer = () => {
         requestAnimationFrame(() => requestAnimationFrame(() => animation.play()));
     }, [panelCollapsed]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // The panel's Go button of the current mode: a random place, or the typed coordinates when they're new
+    function pressGo() {
+        if (loading) return;
+        if (goMode && !minimized) {
+            if (goTo) handleGoTo();
+        } else handleRandom();
+    }
+
+    // Latest pressGo / isPhone for the iframe double tap (its listener is set up once)
+    const goRef = useRef(null);
+    const isPhoneRef = useRef(isPhone);
+    useEffect(() => {
+        goRef.current = pressGo;
+        isPhoneRef.current = isPhone;
+    });
+
     // Keyboard shortcuts, unless typing in a field (or a button / link has focus, where Space already clicks it):
     // Space = the mode's button (random place, or the coordinates when they're new); S = location search (desktop: the panel's search field, restoring a collapsed
     // panel first; phone: the location sheet), with the search box focused; C = copy the location with a
@@ -1589,10 +1620,7 @@ const Wanderer = () => {
                 if (!isPhone && canCaptureScreen && !loading) handleCopy();
                 return;
             }
-            if (loading) return;
-            if (goMode && !minimized) {
-                if (goTo) handleGoTo();
-            } else handleRandom();
+            pressGo();
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
