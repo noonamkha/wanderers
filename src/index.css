@@ -185,13 +185,12 @@ body:focus {
 
 .logo {
     display: block;
-    aspect-ratio: 744 / 132; /* the SVG's size: the width is known before the image has loaded (no 0-width flash) */
+    aspect-ratio: 912 / 176; /* the SVG's size (assets/tetris.svg) */
     height: 32px;
     width: auto;
     min-width: 0; /* shrink rather than push the theme switch out on narrow panels */
-    object-fit: contain;
-    object-position: left;
 }
+/* The SVG itself is in the logo's shadow root, styled there (TetrisLogo in App.jsx) */
 
 /* Flag emoji before a country name: the emoji font, fixed width so names line up */
 .flag {

@@ -44,9 +44,8 @@ import {
     CameraFilled
 } from '@ant-design/icons';
 import { setOptions, importLibrary } from '@googlemaps/js-api-loader';
-import logo from './assets/nu-tetris.svg';
+import tetrisSvg from './assets/tetris.svg?raw';
 import { COUNTRIES, CONTINENTS, areaFeature, isInFeature, randomPointIn, countryAt, loadSearchIndex } from './gadm';
-import NuTetris from "./assets/nu-tetris.svg?raw"
 // Set in .env.local (not committed): VITE_GOOGLE_MAPS_API_KEY=...
 // It still ends up in the built JS, so restrict the key in Google Cloud Console
 const API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
@@ -428,6 +427,49 @@ async function captureTab() {
         stream.getTracks().forEach((track) => track.stop());
         root.classList.remove('capturing');
     }
+}
+
+// Logo animation (assets/tetris.svg): each cycle takes the letters apart and builds them again; from 80% of the
+// cycle to its end they're whole, the same as the still logo
+const LOGO_WHOLE_FROM = 0.8;
+
+// Added to the SVG's own styles: fill the logo box, and without .animating on the host no animation and every
+// stroke whole (the SVG's base style has them hidden: stroke-dashoffset 1)
+const LOGO_SHADOW_STYLE = `
+    svg { display: block; width: 100%; height: 100%; }
+    :host(:not(.animating)) path { animation-name: none; stroke-dashoffset: 0; }
+`;
+
+// The logo, inlined (an <img> SVG's animation can't be started or stopped from the page) in a shadow root: the
+// SVG's <style> has page-wide rules (`path { ... }`, keyframes named ani-1...), which there only reach the logo.
+// Animates while `animate` is on; once it's off, the current cycle carries on until the letters are whole again,
+// then it stops there, so it never freezes half taken apart
+const TetrisLogo = ({ animate, className, style }) => {
+    const ref = useRef(null);
+    const [running, setRunning] = useState(animate);
+    if (animate && !running) setRunning(true); // starts at 0%, letters whole: no jump
+    useLayoutEffect(() => {
+        const host = ref.current;
+        if (host.shadowRoot) return; // already set up (Strict Mode runs effects twice)
+        host.attachShadow({ mode: 'open' }).innerHTML = `${tetrisSvg}<style>${LOGO_SHADOW_STYLE}</style>`;
+    }, []);
+    useEffect(() => {
+        if (animate || !running) return;
+        const animation = ref.current.shadowRoot?.querySelector('svg')?.getAnimations({ subtree: true })[0];
+        const cycle = Number(animation?.effect.getComputedTiming().duration) || 0;
+        const elapsed = cycle ? (Number(animation.currentTime) || 0) % cycle : 0;
+        const timer = setTimeout(() => setRunning(false), Math.max(LOGO_WHOLE_FROM * cycle - elapsed, 0));
+        return () => clearTimeout(timer);
+    }, [animate, running]);
+    return (
+        <span
+            ref={ref}
+            role="img"
+            aria-label="NuTetris"
+            className={`${className} ${running ? 'animating' : ''}`}
+            style={style}
+        />
+    );
 }
 
 // Zoom of the mini map until the user picks their own with its zoom field (then remembered)
@@ -1642,7 +1684,8 @@ const Wanderer = () => {
         saveSetting('panelCollapsed', 'false');
     }
 
-    // The logo is black; invert it to white in dark mode. Clicking it collapses / restores the panel
+    // The logo is black; invert it to white in dark mode. Clicking it collapses / restores the panel.
+    // It animates while looking for a location (not the first one, when the page opens: it stays still then)
     const logoButton = (
         <Button
             type="text"
@@ -1652,9 +1695,8 @@ const Wanderer = () => {
             title={panelCollapsed ? 'Show the panel' : 'Collapse the panel'}
             onClick={togglePanelCollapsed}
         >
-            <img
-                src={logo}
-                alt="NuTetris"
+            <TetrisLogo
+                animate={loading}
                 className="logo"
                 style={{ filter: modeTheme === 'dark' ? 'invert(1)' : 'none', height: 18 }}
             />
